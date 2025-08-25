@@ -448,3 +448,100 @@
         (map-set platform-stats { key: key } { value: (+ current-value increment) })
     )
 )
+
+;; Read-only functions
+
+;; Get subscription plan details
+(define-read-only (get-plan (plan-id uint))
+    (map-get? subscription-plans { plan-id: plan-id })
+)
+
+;; Get subscription details
+(define-read-only (get-subscription (subscription-id uint))
+    (map-get? subscriptions { subscription-id: subscription-id })
+)
+
+;; Get user's subscription for a specific plan
+(define-read-only (get-user-subscription
+        (subscriber principal)
+        (plan-id uint)
+    )
+    (match (map-get? user-subscriptions {
+        subscriber: subscriber,
+        plan-id: plan-id,
+    })
+        subscription-ref (map-get? subscriptions { subscription-id: (get subscription-id subscription-ref) })
+        none
+    )
+)
+
+;; Check if subscription is active
+(define-read-only (is-subscription-active (subscription-id uint))
+    (match (map-get? subscriptions { subscription-id: subscription-id })
+        subscription (and
+            (is-eq (get status subscription) STATUS-ACTIVE)
+            (> (get expires-at subscription) stacks-block-height)
+        )
+        false
+    )
+)
+
+;; Get creator earnings
+(define-read-only (get-creator-earnings (creator principal))
+    (map-get? creator-earnings { creator: creator })
+)
+
+;; Get platform statistics
+(define-read-only (get-platform-stats)
+    {
+        total-subscriptions: (default-to u0
+            (get value (map-get? platform-stats { key: "total-subscriptions" }))
+        ),
+        total-revenue: (default-to u0
+            (get value (map-get? platform-stats { key: "total-revenue" }))
+        ),
+        active-plans: (default-to u0
+            (get value (map-get? platform-stats { key: "active-plans" }))
+        ),
+        platform-balance: (var-get platform-balance),
+        contract-paused: (var-get contract-paused),
+    }
+)
+
+;; Get subscription status for user and plan
+(define-read-only (get-subscription-status
+        (subscriber principal)
+        (plan-id uint)
+    )
+    (match (get-user-subscription subscriber plan-id)
+        subscription
+        {
+            active: (and (is-eq (get status subscription) STATUS-ACTIVE) (> (get expires-at subscription) stacks-block-height)),
+            expires-at: (get expires-at subscription),
+            auto-renew: (get auto-renew subscription),
+            total-payments: (get total-payments subscription),
+        }
+        {
+            active: false,
+            expires-at: u0,
+            auto-renew: false,
+            total-payments: u0,
+        }
+    )
+)
+
+;; Get current block height (utility function)
+(define-read-only (get-block-height)
+    stacks-block-height
+)
+
+;; Get contract info
+(define-read-only (get-contract-info)
+    {
+        owner: CONTRACT-OWNER,
+        platform-fee: PLATFORM-FEE,
+        next-plan-id: (var-get next-plan-id),
+        next-subscription-id: (var-get next-subscription-id),
+        paused: (var-get contract-paused),
+    }
+)

@@ -79,6 +79,71 @@ clarinet deployments generate --testnet
 clarinet deployments apply -p deployments/default.testnet-plan.yaml
 ```
 
+## Test Suite
+
+The project includes a comprehensive test suite built with Vitest and Stacks testing framework, covering all contract functionality with 900+ lines of test code.
+
+### Test Coverage
+
+#### Core Contract Functions
+- **Contract Initialization**: Verifies default values and platform statistics
+- **Plan Creation**: Tests plan creation, validation, and creator earnings initialization
+- **Subscription Management**: Covers subscription creation, duplicate prevention, and STX transfers
+- **Subscription Renewal**: Tests renewal functionality and authorization
+- **Subscription Cancellation**: Verifies cancellation logic and status updates
+- **Creator Earnings**: Tests earning calculations, withdrawals, and balance updates
+- **Plan Management**: Covers plan updates and authorization checks
+
+#### Administrative Functions
+- **Contract Pausing**: Tests owner-only pause/unpause functionality
+- **Platform Fee Management**: Verifies fee withdrawal and owner authorization
+- **Access Control**: Ensures proper authorization for admin functions
+
+#### Read-Only Functions
+- **Data Retrieval**: Tests all getter functions for plans, subscriptions, and earnings
+- **Status Checks**: Verifies subscription activity and expiration logic
+- **Platform Statistics**: Tests revenue tracking and subscription counts
+
+#### Edge Cases & Security
+- **Subscription Expiration**: Tests time-based subscription expiration
+- **Contract Pause Protection**: Ensures operations are blocked when paused
+- **Multiple Subscriptions**: Tests concurrent subscription management
+- **Fee Calculations**: Verifies correct platform fee distribution (2.5%)
+- **Input Validation**: Tests error handling for invalid parameters
+
+### Test Structure
+
+```typescript
+describe("Sub-Pay Smart Contract Tests", () => {
+  // Contract initialization tests
+  // Plan creation and management tests
+  // Subscription lifecycle tests
+  // Financial operations tests
+  // Security and edge case tests
+});
+```
+
+### Running Tests
+
+```bash
+# Run all tests
+npm test
+
+# Run tests with coverage
+npm run test:coverage
+
+# Run specific test suite
+npm test -- --grep "Subscription Management"
+```
+
+### Test Accounts
+
+The test suite uses multiple simulated accounts:
+- **Deployer**: Contract owner and admin
+- **Creator1/Creator2**: Content creators offering subscription plans
+- **Subscriber1/Subscriber2**: Users subscribing to plans
+- **User1**: General user for read-only function testing
+
 ### Usage Example
 
 ```clarity

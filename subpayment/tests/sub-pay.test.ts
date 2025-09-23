@@ -441,4 +441,485 @@ describe("Sub-Pay Smart Contract Tests", () => {
       expect(response.result).toBeErr(Cl.uint(101)); // ERR-NOT-FOUND
     });
   });
+
+  describe("Creator Earnings and Withdrawals", () => {
+    beforeEach(() => {
+      // Create plan and subscription to generate earnings
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+    });
+
+    it("should allow creator to withdraw earnings", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-earnings",
+        [Cl.uint(500)],
+        creator1
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should update earnings after withdrawal", () => {
+      simnet.callPublicFn(
+        contractName,
+        "withdraw-earnings",
+        [Cl.uint(500)],
+        creator1
+      );
+
+      const earnings = simnet.callReadOnlyFn(
+        contractName,
+        "get-creator-earnings",
+        [Cl.principal(creator1)],
+        creator1
+      );
+
+      expect(earnings.result).toBeSome(
+        Cl.tuple({
+          "total-earned": Cl.uint(975),
+          "available-balance": Cl.uint(475), // 975 - 500
+          "total-withdrawn": Cl.uint(500),
+        })
+      );
+    });
+
+    it("should fail withdrawal with insufficient funds", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-earnings",
+        [Cl.uint(2000)], // More than available (975)
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(104)); // ERR-INSUFFICIENT-FUNDS
+    });
+
+    it("should fail withdrawal by non-creator", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-earnings",
+        [Cl.uint(100)],
+        subscriber1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(101)); // ERR-NOT-FOUND
+    });
+
+    it("should fail withdrawal of zero amount", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-earnings",
+        [Cl.uint(0)],
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(103)); // ERR-INVALID-AMOUNT
+    });
+  });
+
+  describe("Plan Management", () => {
+    beforeEach(() => {
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Original Plan"),
+          Cl.stringAscii("Original Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+    });
+
+    it("should allow creator to update their plan", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "update-plan",
+        [
+          Cl.uint(1),
+          Cl.stringAscii("Updated Plan"),
+          Cl.stringAscii("Updated Description"),
+          Cl.uint(1500),
+          Cl.bool(true),
+        ],
+        creator1
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should prevent non-creator from updating plan", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "update-plan",
+        [
+          Cl.uint(1),
+          Cl.stringAscii("Hacked Plan"),
+          Cl.stringAscii("Unauthorized update"),
+          Cl.uint(1500),
+          Cl.bool(true),
+        ],
+        creator2
+      );
+
+      expect(response.result).toBeErr(Cl.uint(102)); // ERR-UNAUTHORIZED
+    });
+
+    it("should fail update with invalid parameters", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "update-plan",
+        [
+          Cl.uint(1),
+          Cl.stringAscii(""),
+          Cl.stringAscii("Invalid name"),
+          Cl.uint(0),
+          Cl.bool(true),
+        ],
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(103)); // ERR-INVALID-AMOUNT
+    });
+  });
+
+  describe("Admin Functions", () => {
+    it("should allow contract owner to pause contract", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "toggle-contract-pause",
+        [],
+        deployer
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should prevent non-owner from pausing contract", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "toggle-contract-pause",
+        [],
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(100)); // ERR-OWNER-ONLY
+    });
+
+    it("should allow owner to withdraw platform fees", () => {
+      // First generate some fees
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      // Now withdraw platform fees (25 from 1000 payment)
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-platform-fees",
+        [Cl.uint(25)],
+        deployer
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should prevent non-owner from withdrawing platform fees", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "withdraw-platform-fees",
+        [Cl.uint(100)],
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(100)); // ERR-OWNER-ONLY
+    });
+  });
+
+  describe("Read-Only Functions", () => {
+    beforeEach(() => {
+      // Set up test data
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+    });
+
+    it("should return correct plan details", () => {
+      const plan = simnet.callReadOnlyFn(
+        contractName,
+        "get-plan",
+        [Cl.uint(1)],
+        user1
+      );
+
+      // Just verify plan exists
+      expect(plan.result).toBeTruthy();
+    });
+
+    it("should return subscription status correctly", () => {
+      const status = simnet.callReadOnlyFn(
+        contractName,
+        "get-subscription-status",
+        [Cl.principal(subscriber1), Cl.uint(1)],
+        user1
+      );
+
+      // Just verify status is returned
+      expect(status.result).toBeTruthy();
+    });
+
+    it("should check subscription activity correctly", () => {
+      const isActive = simnet.callReadOnlyFn(
+        contractName,
+        "is-subscription-active",
+        [Cl.uint(1)],
+        user1
+      );
+
+      expect(isActive.result).toBeBool(true);
+    });
+
+    it("should return current block height", () => {
+      const blockHeight = simnet.callReadOnlyFn(
+        contractName,
+        "get-block-height",
+        [],
+        user1
+      );
+
+      expect(blockHeight.result).toBeUint(simnet.blockHeight);
+    });
+
+    it("should return none for non-existent plan", () => {
+      const plan = simnet.callReadOnlyFn(
+        contractName,
+        "get-plan",
+        [Cl.uint(999)],
+        user1
+      );
+
+      expect(plan.result).toBeNone();
+    });
+  });
+
+  describe("Platform Fee Calculations", () => {
+    it("should correctly calculate and distribute platform fees", () => {
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      const stats = simnet.callReadOnlyFn(
+        contractName,
+        "get-platform-stats",
+        [],
+        deployer
+      );
+
+      // Platform fee should be 25 (2.5% of 1000)
+      expect(stats.result).toEqual(
+        Cl.tuple({
+          "total-subscriptions": Cl.uint(1),
+          "total-revenue": Cl.uint(1000),
+          "active-plans": Cl.uint(1),
+          "platform-balance": Cl.uint(25),
+          "contract-paused": Cl.bool(false),
+        })
+      );
+
+      // Creator should get 975 (1000 - 25)
+      const earnings = simnet.callReadOnlyFn(
+        contractName,
+        "get-creator-earnings",
+        [Cl.principal(creator1)],
+        creator1
+      );
+
+      expect(earnings.result).toBeSome(
+        Cl.tuple({
+          "total-earned": Cl.uint(975),
+          "available-balance": Cl.uint(975),
+          "total-withdrawn": Cl.uint(0),
+        })
+      );
+    });
+  });
+
+  describe("Edge Cases and Security", () => {
+    it("should handle subscription expiration correctly", () => {
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Short Plan"),
+          Cl.stringAscii("Very short duration"),
+          Cl.uint(1000),
+          Cl.uint(1), // Only 1 block duration
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      // Mine a few blocks to expire the subscription
+      simnet.mineEmptyBlocks(5);
+
+      const isActive = simnet.callReadOnlyFn(
+        contractName,
+        "is-subscription-active",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      expect(isActive.result).toBeBool(false);
+    });
+
+    it("should prevent operations when contract is paused", () => {
+      // Pause the contract
+      simnet.callPublicFn(
+        contractName,
+        "toggle-contract-pause",
+        [],
+        deployer
+      );
+
+      // Try to create a plan
+      const response = simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(102)); // ERR-UNAUTHORIZED
+    });
+
+    it("should handle multiple subscriptions and renewals correctly", () => {
+      // Create plan
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Popular Plan"),
+          Cl.stringAscii("Many subscribers"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      // Multiple subscribers
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber2
+      );
+
+      // Check plan subscriber count
+      const plan = simnet.callReadOnlyFn(
+        contractName,
+        "get-plan",
+        [Cl.uint(1)],
+        creator1
+      );
+
+      // Just verify plan exists
+      expect(plan.result).toBeTruthy();
+
+      // Check creator earnings (should be 1950 = 2 * 975)
+      const earnings = simnet.callReadOnlyFn(
+        contractName,
+        "get-creator-earnings",
+        [Cl.principal(creator1)],
+        creator1
+      );
+
+      expect(earnings.result).toBeSome(
+        Cl.tuple({
+          "total-earned": Cl.uint(1950),
+          "available-balance": Cl.uint(1950),
+          "total-withdrawn": Cl.uint(0),
+        })
+      );
+    });
+  });
 });

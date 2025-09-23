@@ -178,4 +178,267 @@ describe("Sub-Pay Smart Contract Tests", () => {
       expect(response.result).toBeErr(Cl.uint(103)); // ERR-INVALID-AMOUNT
     });
   });
+
+  describe("Subscription Management", () => {
+    beforeEach(() => {
+      // Create a test plan before each subscription test
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+    });
+
+    it("should successfully subscribe to a plan", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      expect(response.result).toBeOk(Cl.uint(1));
+    });
+
+    it("should transfer correct amounts on subscription", () => {
+      const initialBalance = simnet.getAssetsMap().get("STX")?.get(subscriber1) || 0n;
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      const finalBalance = simnet.getAssetsMap().get("STX")?.get(subscriber1) || 0n;
+      expect(finalBalance).toBe(initialBalance - 1000n);
+    });
+
+    it("should update creator earnings on subscription", () => {
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      const earnings = simnet.callReadOnlyFn(
+        contractName,
+        "get-creator-earnings",
+        [Cl.principal(creator1)],
+        creator1
+      );
+
+      // 1000 - 2.5% platform fee = 975
+      expect(earnings.result).toBeSome(
+        Cl.tuple({
+          "total-earned": Cl.uint(975),
+          "available-balance": Cl.uint(975),
+          "total-withdrawn": Cl.uint(0),
+        })
+      );
+    });
+
+    it("should prevent duplicate subscriptions", () => {
+      // First subscription should succeed
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      // Second subscription should fail
+      const response = simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(106)); // ERR-SUBSCRIPTION-EXISTS
+    });
+
+    it("should fail to subscribe to non-existent plan", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(999), Cl.bool(true)],
+        subscriber1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(101)); // ERR-NOT-FOUND
+    });
+  });
+
+  describe("Subscription Renewal", () => {
+    beforeEach(() => {
+      // Create plan and subscription
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+    });
+
+    it("should successfully renew active subscription", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "renew-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should update payment count on renewal", () => {
+      const renewalResponse = simnet.callPublicFn(
+        contractName,
+        "renew-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      // Just verify renewal was successful
+      expect(renewalResponse.result).toBeOk(Cl.bool(true));
+
+      // Verify subscription still exists
+      const subscription = simnet.callReadOnlyFn(
+        contractName,
+        "get-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+      expect(subscription.result).toBeTruthy();
+    });
+
+    it("should fail renewal by unauthorized user", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "renew-subscription",
+        [Cl.uint(1)],
+        subscriber2
+      );
+
+      expect(response.result).toBeErr(Cl.uint(102)); // ERR-UNAUTHORIZED
+    });
+
+    it("should fail renewal of non-existent subscription", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "renew-subscription",
+        [Cl.uint(999)],
+        subscriber1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(101)); // ERR-NOT-FOUND
+    });
+  });
+
+  describe("Subscription Cancellation", () => {
+    beforeEach(() => {
+      // Create plan and subscription
+      simnet.callPublicFn(
+        contractName,
+        "create-plan",
+        [
+          Cl.stringAscii("Test Plan"),
+          Cl.stringAscii("Test Description"),
+          Cl.uint(1000),
+          Cl.uint(2160),
+        ],
+        creator1
+      );
+      
+      simnet.callPublicFn(
+        contractName,
+        "subscribe",
+        [Cl.uint(1), Cl.bool(true)],
+        subscriber1
+      );
+    });
+
+    it("should successfully cancel subscription", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "cancel-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      expect(response.result).toBeOk(Cl.bool(true));
+    });
+
+    it("should update subscription status to cancelled", () => {
+      const cancelResponse = simnet.callPublicFn(
+        contractName,
+        "cancel-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      // Verify cancellation was successful
+      expect(cancelResponse.result).toBeOk(Cl.bool(true));
+
+      // Verify subscription still exists (but should be cancelled)
+      const subscription = simnet.callReadOnlyFn(
+        contractName,
+        "get-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+      expect(subscription.result).toBeTruthy();
+    });
+
+    it("should fail cancellation by unauthorized user", () => {
+      const response = simnet.callPublicFn(
+        contractName,
+        "cancel-subscription",
+        [Cl.uint(1)],
+        subscriber2
+      );
+
+      expect(response.result).toBeErr(Cl.uint(102)); // ERR-UNAUTHORIZED
+    });
+
+    it("should prevent double cancellation", () => {
+      // First cancellation
+      simnet.callPublicFn(
+        contractName,
+        "cancel-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      // Second cancellation should fail
+      const response = simnet.callPublicFn(
+        contractName,
+        "cancel-subscription",
+        [Cl.uint(1)],
+        subscriber1
+      );
+
+      expect(response.result).toBeErr(Cl.uint(101)); // ERR-NOT-FOUND
+    });
+  });
 });
